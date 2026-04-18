@@ -94,6 +94,7 @@ Use get_status to see which chart I have open
 | `get_ohlcv`              | Recent OHLCV candles (1–500)                                  |
 | `get_indicators`         | EMA 20/50/200, RSI 14, MACD, BB, ATR (latest + recent series) |
 | `get_levels`             | Nearest support / resistance from 5-bar swing pivots          |
+| `get_drawings`           | Every chart object (trendlines, rectangles, **Fibonacci**, text, icons) drawn by you OR a running cBot. Fibonacci entries include all levels with exact price + distance in pips. Supports `type` / `name` filters. |
 | `list_windows`           | All visible cTrader windows (title, process, x/y/w/h)         |
 | `capture_ctrader_window` | Screenshot of the cTrader app window                          |
 | `capture_fullscreen`     | Screenshot of the whole Mac display                           |

@@ -180,6 +180,25 @@ const TOOLS = [
     },
   },
   {
+    name: "get_drawings",
+    description:
+      "Returns every object drawn on the active cTrader chart — manual trendlines, horizontal/vertical lines, rectangles, ellipses, text, icons, and Fibonacci retracement/expansion tools drawn by ANY source (you or a running cBot). Each Fibonacci entry includes all canonical levels (0%, 23.6%, 38.2%, 50%, 61.8%, 78.6%, 100%, 127.2%, 161.8%, 261.8%) with exact price and distance_pips from current price. Use this when a cBot auto-draws Fibonacci and you want Claude to reason about levels numerically (which one is closest, which broke) instead of interpreting a screenshot. Optional filters: `type` (e.g. FibonacciRetracement, TrendLine) and `name` (substring match, e.g. the prefix your bot uses like 'AutoFib').",
+    inputSchema: {
+      type: "object",
+      properties: {
+        type: {
+          type: "string",
+          description: "Filter by ObjectType (case-insensitive). Examples: 'FibonacciRetracement', 'TrendLine', 'HorizontalLine', 'Rectangle', 'Text'.",
+        },
+        name: {
+          type: "string",
+          description: "Filter by substring in object name (case-insensitive). Useful to isolate drawings made by a specific bot.",
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
     name: "list_windows",
     description:
       "Lists all visible cTrader Desktop windows on macOS with their titles, process names, and screen coordinates. Call this first when the user has multiple charts/DOMs/sub-windows open and you need to pick which one to capture.",
@@ -253,6 +272,14 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
       case "get_levels": {
         const lookback = args.lookback ?? 300;
         const data = await fetchJson(`/levels?lookback=${encodeURIComponent(lookback)}`);
+        return { content: [{ type: "text", text: JSON.stringify(data, null, 2) }] };
+      }
+      case "get_drawings": {
+        const params = new URLSearchParams();
+        if (args.type) params.set("type", args.type);
+        if (args.name) params.set("name", args.name);
+        const qs = params.toString();
+        const data = await fetchJson(`/drawings${qs ? "?" + qs : ""}`);
         return { content: [{ type: "text", text: JSON.stringify(data, null, 2) }] };
       }
       case "list_windows": {
