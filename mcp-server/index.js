@@ -7,8 +7,8 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { readFileSync, mkdtempSync, unlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, mkdtempSync, unlinkSync, existsSync } from "node:fs";
+import { tmpdir, homedir } from "node:os";
 import { join } from "node:path";
 
 const execFileAsync = promisify(execFile);
@@ -37,6 +37,23 @@ async function fetchJson(path) {
   } finally {
     clearTimeout(timer);
   }
+}
+
+const GOLDFIBBOT_STATE_DIR = process.env.GOLDFIBBOT_STATE_DIR
+  || join(homedir(), "Documents", "cAlgo", "GoldFibBot", "state");
+
+function readGoldFibBotState(mode) {
+  const file = join(GOLDFIBBOT_STATE_DIR, `goldfibbot_${mode}.json`);
+  if (!existsSync(file)) {
+    throw new Error(
+      `State file not found: ${file}. Make sure GoldFibBot (instance ${mode}) is running and DumpBotStateToDisk() is being called from OnBar.`
+    );
+  }
+  const raw = readFileSync(file, "utf-8");
+  const parsed = JSON.parse(raw);
+  const tsMs = Date.parse(parsed.timestamp);
+  const ageSec = Number.isFinite(tsMs) ? (Date.now() - tsMs) / 1000 : null;
+  return { ...parsed, _age_seconds: ageSec, _stale: ageSec != null && ageSec > 300 };
 }
 
 async function screencaptureToBase64(extraArgs) {
@@ -180,6 +197,63 @@ const TOOLS = [
     },
   },
   {
+    name: "get_goldfibbot_state",
+    description:
+      "Reads the live state of the GoldFibBot trading bot directly from a JSON file it dumps to disk every bar. Returns active Fibonacci levels (bull/bear regular + ghost), all canonical levels (23.6/38.2/50/61.8/70.7/78.6/88.6/100/127.2/161.8%) with exact prices, burned fibs, executed levels, active cascade orders, and account state. Use this instead of get_drawings when the bot's drawings aren't visible through Chart.Objects (cross-plugin visibility bug on cTrader over Wine). Requires DumpBotStateToDisk() to be added to GoldFibBot.OnBar.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        mode: {
+          type: "string",
+          enum: ["bull", "bear", "both"],
+          description: "Which GoldFibBot instance to read. Defaults to 'both' (returns both states in one call).",
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "get_fibonaccis",
+    description:
+      "Computes Fibonacci retracement levels locally from the highest high and lowest low in the last N bars on the active cTrader chart. Returns the swing endpoints (time + price) and all canonical levels (0%, 23.6%, 38.2%, 50%, 61.8%, 78.6%, 100%, 127.2%, 161.8%, 261.8%) with exact price, distance in pips, and whether each level is above/below current price. Use this when an external bot draws Fibonaccis but their levels aren't in Chart.Objects (e.g. drawn via OnRender or Indicator output series) — the levels may differ from the bot's because swing detection logic differs, but the canonical percentages are identical.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        lookback: {
+          type: "integer",
+          description: "Number of recent bars to scan for the swing high/low (10–1000). Defaults to 100.",
+          minimum: 10,
+          maximum: 1000,
+        },
+        direction: {
+          type: "string",
+          enum: ["auto", "up", "down"],
+          description: "Force swing direction. 'auto' picks based on which extreme came first (default). 'up' = bullish retracement (low→high). 'down' = bearish retracement (high→low).",
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "get_drawings",
+    description:
+      "Returns every object drawn on the active cTrader chart — manual trendlines, horizontal/vertical lines, rectangles, ellipses, text, icons, and Fibonacci retracement/expansion tools drawn by ANY source (you or a running cBot). Each Fibonacci entry includes all canonical levels (0%, 23.6%, 38.2%, 50%, 61.8%, 78.6%, 100%, 127.2%, 161.8%, 261.8%) with exact price and distance_pips from current price. Use this when a cBot auto-draws Fibonacci and you want Claude to reason about levels numerically (which one is closest, which broke) instead of interpreting a screenshot. Optional filters: `type` (e.g. FibonacciRetracement, TrendLine) and `name` (substring match, e.g. the prefix your bot uses like 'AutoFib').",
+    inputSchema: {
+      type: "object",
+      properties: {
+        type: {
+          type: "string",
+          description: "Filter by ObjectType (case-insensitive). Examples: 'FibonacciRetracement', 'TrendLine', 'HorizontalLine', 'Rectangle', 'Text'.",
+        },
+        name: {
+          type: "string",
+          description: "Filter by substring in object name (case-insensitive). Useful to isolate drawings made by a specific bot.",
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
     name: "list_windows",
     description:
       "Lists all visible cTrader Desktop windows on macOS with their titles, process names, and screen coordinates. Call this first when the user has multiple charts/DOMs/sub-windows open and you need to pick which one to capture.",
@@ -253,6 +327,35 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
       case "get_levels": {
         const lookback = args.lookback ?? 300;
         const data = await fetchJson(`/levels?lookback=${encodeURIComponent(lookback)}`);
+        return { content: [{ type: "text", text: JSON.stringify(data, null, 2) }] };
+      }
+      case "get_goldfibbot_state": {
+        const mode = args.mode || "both";
+        if (mode === "both") {
+          const result = {};
+          for (const m of ["bull", "bear"]) {
+            try { result[m] = readGoldFibBotState(m); }
+            catch (err) { result[m] = { error: err.message }; }
+          }
+          return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+        }
+        const data = readGoldFibBotState(mode);
+        return { content: [{ type: "text", text: JSON.stringify(data, null, 2) }] };
+      }
+      case "get_fibonaccis": {
+        const params = new URLSearchParams();
+        if (args.lookback) params.set("lookback", String(args.lookback));
+        if (args.direction) params.set("direction", args.direction);
+        const qs = params.toString();
+        const data = await fetchJson(`/fibonaccis${qs ? "?" + qs : ""}`);
+        return { content: [{ type: "text", text: JSON.stringify(data, null, 2) }] };
+      }
+      case "get_drawings": {
+        const params = new URLSearchParams();
+        if (args.type) params.set("type", args.type);
+        if (args.name) params.set("name", args.name);
+        const qs = params.toString();
+        const data = await fetchJson(`/drawings${qs ? "?" + qs : ""}`);
         return { content: [{ type: "text", text: JSON.stringify(data, null, 2) }] };
       }
       case "list_windows": {

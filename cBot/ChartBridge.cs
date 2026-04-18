@@ -140,9 +140,26 @@ namespace cAlgo.Indicators
                         body = RunOnMainThread(() => BuildLevels(n));
                         break;
                     }
+                    case "/drawings":
+                    {
+                        string typeFilter = qs["type"];
+                        string nameFilter = qs["name"];
+                        body = RunOnMainThread(() => BuildDrawings(typeFilter, nameFilter));
+                        break;
+                    }
+                    case "/debug":
+                        body = RunOnMainThread(BuildDebug);
+                        break;
+                    case "/fibonaccis":
+                    {
+                        int lb = ParseInt(qs["lookback"], 100);
+                        string dir = qs["direction"] ?? "auto";
+                        body = RunOnMainThread(() => BuildFibonaccis(lb, dir));
+                        break;
+                    }
                     default:
                         status = 404;
-                        body = "{\"error\":\"not_found\",\"available\":[\"/status\",\"/ohlcv?bars=N\",\"/indicators?bars=N\",\"/levels?lookback=N\"]}";
+                        body = "{\"error\":\"not_found\",\"available\":[\"/status\",\"/ohlcv?bars=N\",\"/indicators?bars=N\",\"/levels?lookback=N\",\"/drawings?type=X&name=Y\",\"/fibonaccis?lookback=N&direction=auto|up|down\",\"/debug\"]}";
                         break;
                 }
             }
@@ -323,6 +340,225 @@ namespace cAlgo.Indicators
             sb.Append("\"swing_highs_count\":").Append(highs.Count).Append(',');
             sb.Append("\"swing_lows_count\":").Append(lows.Count);
             sb.Append('}');
+            return sb.ToString();
+        }
+
+        private static readonly double[] FibLevels = { 0, 23.6, 38.2, 50, 61.8, 78.6, 100, 127.2, 161.8, 261.8 };
+
+        private IEnumerable<(ChartObject obj, string area)> EnumerateAllChartObjects()
+        {
+            foreach (var o in Chart.Objects)
+                yield return (o, "chart");
+            for (int i = 0; i < Chart.IndicatorAreas.Count; i++)
+            {
+                var area = Chart.IndicatorAreas[i];
+                foreach (var o in area.Objects)
+                    yield return (o, "indicator_area_" + i);
+            }
+        }
+
+        private string BuildDrawings(string typeFilter, string nameFilter)
+        {
+            var sb = new StringBuilder();
+            sb.Append("{\"symbol\":\"").Append(Symbol.Name).Append("\",");
+            sb.Append("\"timeframe\":\"").Append(TimeFrame).Append("\",");
+            sb.Append("\"last_close\":").Append(Num(Bars.ClosePrices[Bars.Count - 1])).Append(',');
+            sb.Append("\"drawings\":[");
+
+            bool first = true;
+            int totalMatched = 0;
+            foreach (var (obj, area) in EnumerateAllChartObjects())
+            {
+                if (!string.IsNullOrEmpty(typeFilter) && !obj.ObjectType.ToString().Equals(typeFilter, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (!string.IsNullOrEmpty(nameFilter) && (obj.Name == null || obj.Name.IndexOf(nameFilter, StringComparison.OrdinalIgnoreCase) < 0))
+                    continue;
+
+                totalMatched++;
+
+                if (!first) sb.Append(',');
+                first = false;
+
+                sb.Append('{');
+                sb.Append("\"area\":\"").Append(area).Append("\",");
+                sb.Append("\"name\":\"").Append(Escape(obj.Name ?? "")).Append("\",");
+                sb.Append("\"type\":\"").Append(obj.ObjectType).Append("\",");
+                sb.Append("\"is_interactive\":").Append(obj.IsInteractive ? "true" : "false");
+
+                switch (obj)
+                {
+                    case ChartTrendLine tl:
+                        sb.Append(",\"time1\":\"").Append(tl.Time1.ToString("yyyy-MM-ddTHH:mm:ssZ")).Append("\"");
+                        sb.Append(",\"y1\":").Append(Num(tl.Y1));
+                        sb.Append(",\"time2\":\"").Append(tl.Time2.ToString("yyyy-MM-ddTHH:mm:ssZ")).Append("\"");
+                        sb.Append(",\"y2\":").Append(Num(tl.Y2));
+                        break;
+                    case ChartHorizontalLine hl:
+                        sb.Append(",\"y\":").Append(Num(hl.Y));
+                        break;
+                    case ChartVerticalLine vl:
+                        sb.Append(",\"time\":\"").Append(vl.Time.ToString("yyyy-MM-ddTHH:mm:ssZ")).Append("\"");
+                        break;
+                    case ChartRectangle rect:
+                        sb.Append(",\"time1\":\"").Append(rect.Time1.ToString("yyyy-MM-ddTHH:mm:ssZ")).Append("\"");
+                        sb.Append(",\"y1\":").Append(Num(rect.Y1));
+                        sb.Append(",\"time2\":\"").Append(rect.Time2.ToString("yyyy-MM-ddTHH:mm:ssZ")).Append("\"");
+                        sb.Append(",\"y2\":").Append(Num(rect.Y2));
+                        break;
+                    case ChartEllipse ell:
+                        sb.Append(",\"time1\":\"").Append(ell.Time1.ToString("yyyy-MM-ddTHH:mm:ssZ")).Append("\"");
+                        sb.Append(",\"y1\":").Append(Num(ell.Y1));
+                        sb.Append(",\"time2\":\"").Append(ell.Time2.ToString("yyyy-MM-ddTHH:mm:ssZ")).Append("\"");
+                        sb.Append(",\"y2\":").Append(Num(ell.Y2));
+                        break;
+                    case ChartFibonacciRetracement fib:
+                        AppendFib(sb, fib.Time1, fib.Y1, fib.Time2, fib.Y2, "retracement");
+                        break;
+                    case ChartFibonacciExpansion fex:
+                        AppendFib(sb, fex.Time1, fex.Y1, fex.Time2, fex.Y2, "expansion");
+                        break;
+                    case ChartText txt:
+                        sb.Append(",\"time\":\"").Append(txt.Time.ToString("yyyy-MM-ddTHH:mm:ssZ")).Append("\"");
+                        sb.Append(",\"y\":").Append(Num(txt.Y));
+                        sb.Append(",\"text\":\"").Append(Escape(txt.Text ?? "")).Append("\"");
+                        break;
+                    case ChartIcon icon:
+                        sb.Append(",\"time\":\"").Append(icon.Time.ToString("yyyy-MM-ddTHH:mm:ssZ")).Append("\"");
+                        sb.Append(",\"y\":").Append(Num(icon.Y));
+                        sb.Append(",\"icon_type\":\"").Append(icon.IconType).Append("\"");
+                        break;
+                }
+
+                sb.Append('}');
+            }
+
+            sb.Append("],\"total\":").Append(totalMatched);
+            sb.Append(",\"chart_objects_count\":").Append(Chart.Objects.Count);
+            sb.Append(",\"indicator_areas_count\":").Append(Chart.IndicatorAreas.Count);
+            sb.Append('}');
+            return sb.ToString();
+        }
+
+        private string BuildFibonaccis(int lookback, string direction)
+        {
+            if (lookback > Bars.Count - 2) lookback = Bars.Count - 2;
+            int from = Math.Max(0, Bars.Count - lookback);
+
+            int hiIdx = from, loIdx = from;
+            double hi = Bars.HighPrices[from];
+            double lo = Bars.LowPrices[from];
+            for (int i = from + 1; i < Bars.Count; i++)
+            {
+                if (Bars.HighPrices[i] > hi) { hi = Bars.HighPrices[i]; hiIdx = i; }
+                if (Bars.LowPrices[i] < lo) { lo = Bars.LowPrices[i]; loIdx = i; }
+            }
+
+            bool isUp;
+            if (string.Equals(direction, "up", StringComparison.OrdinalIgnoreCase)) isUp = true;
+            else if (string.Equals(direction, "down", StringComparison.OrdinalIgnoreCase)) isUp = false;
+            else isUp = loIdx < hiIdx;
+
+            double y1 = isUp ? lo : hi;
+            double y2 = isUp ? hi : lo;
+            DateTime t1 = isUp ? Bars.OpenTimes[loIdx] : Bars.OpenTimes[hiIdx];
+            DateTime t2 = isUp ? Bars.OpenTimes[hiIdx] : Bars.OpenTimes[loIdx];
+            double last = Bars.ClosePrices[Bars.Count - 1];
+
+            var sb = new StringBuilder();
+            sb.Append("{\"symbol\":\"").Append(Symbol.Name).Append("\",");
+            sb.Append("\"timeframe\":\"").Append(TimeFrame).Append("\",");
+            sb.Append("\"source\":\"chartbridge-auto-swing\",");
+            sb.Append("\"note\":\"Computed locally from swing detection in last N bars. May differ from an external bot's own Fibonacci logic.\",");
+            sb.Append("\"lookback_bars\":").Append(lookback).Append(',');
+            sb.Append("\"direction\":\"").Append(isUp ? "up" : "down").Append("\",");
+            sb.Append("\"swing_low\":{\"price\":").Append(Num(lo)).Append(",\"time\":\"").Append(Bars.OpenTimes[loIdx].ToString("yyyy-MM-ddTHH:mm:ssZ")).Append("\"},");
+            sb.Append("\"swing_high\":{\"price\":").Append(Num(hi)).Append(",\"time\":\"").Append(Bars.OpenTimes[hiIdx].ToString("yyyy-MM-ddTHH:mm:ssZ")).Append("\"},");
+            sb.Append("\"y1\":").Append(Num(y1)).Append(',');
+            sb.Append("\"y2\":").Append(Num(y2)).Append(',');
+            sb.Append("\"time1\":\"").Append(t1.ToString("yyyy-MM-ddTHH:mm:ssZ")).Append("\",");
+            sb.Append("\"time2\":\"").Append(t2.ToString("yyyy-MM-ddTHH:mm:ssZ")).Append("\",");
+            sb.Append("\"last_close\":").Append(Num(last)).Append(',');
+            sb.Append("\"levels\":[");
+            for (int k = 0; k < FibLevels.Length; k++)
+            {
+                if (k > 0) sb.Append(',');
+                double pct = FibLevels[k];
+                double price = y1 + (y2 - y1) * pct / 100.0;
+                double distAbs = Math.Abs(price - last);
+                double distPips = Symbol.PipSize > 0 ? distAbs / Symbol.PipSize : 0;
+                string pos = price > last ? "above" : (price < last ? "below" : "at");
+                sb.Append("{\"pct\":").Append(Num(pct))
+                  .Append(",\"price\":").Append(Num(price))
+                  .Append(",\"distance_pips\":").Append(Num(distPips))
+                  .Append(",\"position\":\"").Append(pos).Append("\"}");
+            }
+            sb.Append("]}");
+            return sb.ToString();
+        }
+
+        private void AppendFib(StringBuilder sb, DateTime t1, double y1, DateTime t2, double y2, string kind)
+        {
+            sb.Append(",\"kind\":\"").Append(kind).Append("\"");
+            sb.Append(",\"time1\":\"").Append(t1.ToString("yyyy-MM-ddTHH:mm:ssZ")).Append("\"");
+            sb.Append(",\"y1\":").Append(Num(y1));
+            sb.Append(",\"time2\":\"").Append(t2.ToString("yyyy-MM-ddTHH:mm:ssZ")).Append("\"");
+            sb.Append(",\"y2\":").Append(Num(y2));
+            sb.Append(",\"direction\":\"").Append(y2 >= y1 ? "up" : "down").Append("\"");
+            sb.Append(",\"levels\":[");
+            double last = Bars.ClosePrices[Bars.Count - 1];
+            for (int k = 0; k < FibLevels.Length; k++)
+            {
+                if (k > 0) sb.Append(',');
+                double pct = FibLevels[k];
+                double price = y1 + (y2 - y1) * pct / 100.0;
+                double distAbs = Math.Abs(price - last);
+                double distPips = Symbol.PipSize > 0 ? distAbs / Symbol.PipSize : 0;
+                sb.Append("{\"pct\":").Append(Num(pct))
+                  .Append(",\"price\":").Append(Num(price))
+                  .Append(",\"distance_pips\":").Append(Num(distPips))
+                  .Append("}");
+            }
+            sb.Append(']');
+        }
+
+        private string BuildDebug()
+        {
+            var sb = new StringBuilder();
+            sb.Append("{\"symbol\":\"").Append(Symbol.Name).Append("\",");
+            sb.Append("\"timeframe\":\"").Append(TimeFrame).Append("\",");
+            sb.Append("\"chart_objects_count\":").Append(Chart.Objects.Count).Append(',');
+
+            sb.Append("\"chart_objects\":[");
+            bool first = true;
+            foreach (var obj in Chart.Objects)
+            {
+                if (!first) sb.Append(',');
+                first = false;
+                sb.Append("{\"name\":\"").Append(Escape(obj.Name ?? "")).Append("\",\"type\":\"").Append(obj.ObjectType).Append("\"}");
+            }
+            sb.Append("],");
+
+            sb.Append("\"indicator_areas_count\":").Append(Chart.IndicatorAreas.Count).Append(',');
+            sb.Append("\"indicator_areas\":[");
+            first = true;
+            for (int i = 0; i < Chart.IndicatorAreas.Count; i++)
+            {
+                if (!first) sb.Append(',');
+                first = false;
+                var area = Chart.IndicatorAreas[i];
+                sb.Append("{\"index\":").Append(i).Append(',');
+                sb.Append("\"objects_count\":").Append(area.Objects.Count).Append(',');
+                sb.Append("\"objects\":[");
+                bool first2 = true;
+                foreach (var obj in area.Objects)
+                {
+                    if (!first2) sb.Append(',');
+                    first2 = false;
+                    sb.Append("{\"name\":\"").Append(Escape(obj.Name ?? "")).Append("\",\"type\":\"").Append(obj.ObjectType).Append("\"}");
+                }
+                sb.Append("]}");
+            }
+            sb.Append("]}");
             return sb.ToString();
         }
 
