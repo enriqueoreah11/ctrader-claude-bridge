@@ -1,0 +1,20 @@
+{
+  "name": "ctrader-chart-bridge-mcp",
+  "version": "1.0.0",
+  "description": "MCP server that bridges cTrader Desktop charts to Claude Code",
+  "type": "module",
+  "main": "index.js",
+  "bin": {
+    "ctrader-chart-bridge-mcp": "./index.js"
+  },
+  "scripts": {
+    "start": "node index.js",
+    "test": "node test.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.0.4"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

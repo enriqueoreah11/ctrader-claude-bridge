@@ -1,0 +1,36 @@
+# Node
+node_modules/
+npm-debug.log*
+.npm
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+Icon?
+._*
+
+# iCloud turds
+.com.apple.timemachine.donotpresent
+
+# IDEs
+.vscode/
+.idea/
+*.swp
+*~
+
+# Local config / backups
+*.local
+*.backup
+*.backup-*
+config/*.local.json
+
+# Screenshots / logs local
+*.png
+*.log
+
+# cTrader build artifacts (if user builds locally)
+cBot/bin/
+cBot/obj/
+cBot/*.dll
+cBot/*.pdb

@@ -1,0 +1,17 @@
+{
+  "_comment_1": "Snippet to add the bridge to Claude Code. Paste the 'mcpServers' block into ~/.claude.json (merge with existing block if present).",
+  "_comment_2": "Replace /ABSOLUTE/PATH/TO/ctrader-claude-bridge with the full path to where you cloned this repo.",
+  "mcpServers": {
+    "ctrader-chart-bridge": {
+      "command": "node",
+      "args": [
+        "/ABSOLUTE/PATH/TO/ctrader-claude-bridge/mcp-server/index.js"
+      ],
+      "env": {
+        "CTRADER_HOST": "localhost",
+        "CTRADER_PORT": "8765",
+        "CTRADER_TIMEOUT_MS": "5000"
+      }
+    }
+  }
+}
