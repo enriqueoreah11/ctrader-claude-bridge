@@ -7,8 +7,8 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { readFileSync, mkdtempSync, unlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, mkdtempSync, unlinkSync, existsSync } from "node:fs";
+import { tmpdir, homedir } from "node:os";
 import { join } from "node:path";
 
 const execFileAsync = promisify(execFile);
@@ -37,6 +37,23 @@ async function fetchJson(path) {
   } finally {
     clearTimeout(timer);
   }
+}
+
+const GOLDFIBBOT_STATE_DIR = process.env.GOLDFIBBOT_STATE_DIR
+  || join(homedir(), "Documents", "cAlgo", "GoldFibBot", "state");
+
+function readGoldFibBotState(mode) {
+  const file = join(GOLDFIBBOT_STATE_DIR, `goldfibbot_${mode}.json`);
+  if (!existsSync(file)) {
+    throw new Error(
+      `State file not found: ${file}. Make sure GoldFibBot (instance ${mode}) is running and DumpBotStateToDisk() is being called from OnBar.`
+    );
+  }
+  const raw = readFileSync(file, "utf-8");
+  const parsed = JSON.parse(raw);
+  const tsMs = Date.parse(parsed.timestamp);
+  const ageSec = Number.isFinite(tsMs) ? (Date.now() - tsMs) / 1000 : null;
+  return { ...parsed, _age_seconds: ageSec, _stale: ageSec != null && ageSec > 300 };
 }
 
 async function screencaptureToBase64(extraArgs) {
@@ -180,6 +197,22 @@ const TOOLS = [
     },
   },
   {
+    name: "get_goldfibbot_state",
+    description:
+      "Reads the live state of the GoldFibBot trading bot directly from a JSON file it dumps to disk every bar. Returns active Fibonacci levels (bull/bear regular + ghost), all canonical levels (23.6/38.2/50/61.8/70.7/78.6/88.6/100/127.2/161.8%) with exact prices, burned fibs, executed levels, active cascade orders, and account state. Use this instead of get_drawings when the bot's drawings aren't visible through Chart.Objects (cross-plugin visibility bug on cTrader over Wine). Requires DumpBotStateToDisk() to be added to GoldFibBot.OnBar.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        mode: {
+          type: "string",
+          enum: ["bull", "bear", "both"],
+          description: "Which GoldFibBot instance to read. Defaults to 'both' (returns both states in one call).",
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
     name: "get_fibonaccis",
     description:
       "Computes Fibonacci retracement levels locally from the highest high and lowest low in the last N bars on the active cTrader chart. Returns the swing endpoints (time + price) and all canonical levels (0%, 23.6%, 38.2%, 50%, 61.8%, 78.6%, 100%, 127.2%, 161.8%, 261.8%) with exact price, distance in pips, and whether each level is above/below current price. Use this when an external bot draws Fibonaccis but their levels aren't in Chart.Objects (e.g. drawn via OnRender or Indicator output series) — the levels may differ from the bot's because swing detection logic differs, but the canonical percentages are identical.",
@@ -294,6 +327,19 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
       case "get_levels": {
         const lookback = args.lookback ?? 300;
         const data = await fetchJson(`/levels?lookback=${encodeURIComponent(lookback)}`);
+        return { content: [{ type: "text", text: JSON.stringify(data, null, 2) }] };
+      }
+      case "get_goldfibbot_state": {
+        const mode = args.mode || "both";
+        if (mode === "both") {
+          const result = {};
+          for (const m of ["bull", "bear"]) {
+            try { result[m] = readGoldFibBotState(m); }
+            catch (err) { result[m] = { error: err.message }; }
+          }
+          return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+        }
+        const data = readGoldFibBotState(mode);
         return { content: [{ type: "text", text: JSON.stringify(data, null, 2) }] };
       }
       case "get_fibonaccis": {
