@@ -180,6 +180,28 @@ const TOOLS = [
     },
   },
   {
+    name: "get_fibonaccis",
+    description:
+      "Computes Fibonacci retracement levels locally from the highest high and lowest low in the last N bars on the active cTrader chart. Returns the swing endpoints (time + price) and all canonical levels (0%, 23.6%, 38.2%, 50%, 61.8%, 78.6%, 100%, 127.2%, 161.8%, 261.8%) with exact price, distance in pips, and whether each level is above/below current price. Use this when an external bot draws Fibonaccis but their levels aren't in Chart.Objects (e.g. drawn via OnRender or Indicator output series) — the levels may differ from the bot's because swing detection logic differs, but the canonical percentages are identical.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        lookback: {
+          type: "integer",
+          description: "Number of recent bars to scan for the swing high/low (10–1000). Defaults to 100.",
+          minimum: 10,
+          maximum: 1000,
+        },
+        direction: {
+          type: "string",
+          enum: ["auto", "up", "down"],
+          description: "Force swing direction. 'auto' picks based on which extreme came first (default). 'up' = bullish retracement (low→high). 'down' = bearish retracement (high→low).",
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
     name: "get_drawings",
     description:
       "Returns every object drawn on the active cTrader chart — manual trendlines, horizontal/vertical lines, rectangles, ellipses, text, icons, and Fibonacci retracement/expansion tools drawn by ANY source (you or a running cBot). Each Fibonacci entry includes all canonical levels (0%, 23.6%, 38.2%, 50%, 61.8%, 78.6%, 100%, 127.2%, 161.8%, 261.8%) with exact price and distance_pips from current price. Use this when a cBot auto-draws Fibonacci and you want Claude to reason about levels numerically (which one is closest, which broke) instead of interpreting a screenshot. Optional filters: `type` (e.g. FibonacciRetracement, TrendLine) and `name` (substring match, e.g. the prefix your bot uses like 'AutoFib').",
@@ -272,6 +294,14 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
       case "get_levels": {
         const lookback = args.lookback ?? 300;
         const data = await fetchJson(`/levels?lookback=${encodeURIComponent(lookback)}`);
+        return { content: [{ type: "text", text: JSON.stringify(data, null, 2) }] };
+      }
+      case "get_fibonaccis": {
+        const params = new URLSearchParams();
+        if (args.lookback) params.set("lookback", String(args.lookback));
+        if (args.direction) params.set("direction", args.direction);
+        const qs = params.toString();
+        const data = await fetchJson(`/fibonaccis${qs ? "?" + qs : ""}`);
         return { content: [{ type: "text", text: JSON.stringify(data, null, 2) }] };
       }
       case "get_drawings": {
