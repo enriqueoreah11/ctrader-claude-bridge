@@ -34,3 +34,17 @@ cBot/bin/
 cBot/obj/
 cBot/*.dll
 cBot/*.pdb
+
+# Python (brain/)
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# Brain secrets & runtime data — NEVER commit
+brain/.env
+brain/data/
+data/
+tokens.json
+*.db

@@ -1,5 +1,7 @@
 # cTrader ↔ Claude Code Bridge
 
+> 🧠 **Nuevo: [`brain/`](brain/README.md)** — cerebro de trading multi-agente que corre 24/7 **en la nube** contra la **cTrader Open API** (sin cTrader instalado en ningún lado): Analyst, Risk Manager, Executor, Overnight, Reviewer y Architect. Ver [brain/README.md](brain/README.md).
+
 Local MCP bridge that lets **Claude Code** read the chart you have open in **cTrader Desktop** — OHLCV, indicators, support/resistance, and on-demand screenshots — without ever pasting a screenshot by hand.
 
 ```
